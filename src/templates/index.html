@@ -10,7 +10,7 @@
       font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif;
       background: #f4ecd8;
       color: #3e2723;
-      max-width: 640px;
+      max-width: 960px;
       margin: 0 auto;
       padding: 48px 24px;
       line-height: 1.6;
@@ -91,31 +91,101 @@
       vertical-align: middle;
     }
     @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* プレビュー画面 */
+    .preview-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+    .preview-toolbar button {
+      background: #6d4c41;
+      color: white;
+      border: none;
+      padding: 8px 16px;
+      border-radius: 6px;
+      font-size: 0.9rem;
+      cursor: pointer;
+    }
+    .preview-toolbar button:hover { background: #5d4037; }
+    .preview-toolbar .count {
+      font-size: 0.95rem;
+      color: #6d4c41;
+      margin-left: auto;
+    }
+    .preview-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+      gap: 12px;
+    }
+    .preview-card {
+      background: white;
+      border-radius: 8px;
+      padding: 8px;
+      cursor: pointer;
+      border: 3px solid transparent;
+      transition: border-color 0.15s, box-shadow 0.15s;
+      text-align: center;
+    }
+    .preview-card:hover { box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+    .preview-card.selected { border-color: #5a8a3a; }
+    .preview-card img {
+      width: 100%;
+      height: auto;
+      border-radius: 4px;
+      display: block;
+    }
+    .preview-card .filename {
+      font-size: 0.75rem;
+      color: #8d6e63;
+      margin-top: 6px;
+      word-break: break-all;
+    }
   </style>
 </head>
 <body>
   <h1><svg class="icon" viewBox="0 0 24 24"><path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4z"/><path d="M9 2 7.17 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-3.17L15 2H9zm3 15a5 5 0 1 1 0-10 5 5 0 0 1 0 10z"/></svg> Minecraft Education 写真抽出</h1>
   <p class="subtitle">PDFポートフォリオから写真をPNGで取り出します</p>
 
-  <div class="drop-zone" id="dropZone">
-    <div class="drop-zone-icon"><svg class="icon icon-lg" viewBox="0 0 24 24" fill="#8d6e63"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg></div>
-    <div>ここにPDFをドロップ</div>
-    <div style="font-size: 0.9rem; color: #8d6e63;">またはクリックして選択</div>
-    <input type="file" id="fileInput" accept=".pdf" multiple hidden>
+  <!-- アップロード画面 -->
+  <div id="uploadSection">
+    <div class="drop-zone" id="dropZone">
+      <div class="drop-zone-icon"><svg class="icon icon-lg" viewBox="0 0 24 24" fill="#8d6e63"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg></div>
+      <div>ここにPDFをドロップ</div>
+      <div style="font-size: 0.9rem; color: #8d6e63;">またはクリックして選択</div>
+      <input type="file" id="fileInput" accept=".pdf" multiple hidden>
+    </div>
+
+    <div class="file-list" id="fileList"></div>
+
+    <div class="options">
+      <label>
+        <input type="checkbox" id="cropCheckbox" checked>
+        ポラロイドの白枠を切り取る
+      </label>
+    </div>
+
+    <button class="primary" id="extractBtn" disabled>写真を抽出</button>
+
+    <div class="status" id="status" style="display: none;"></div>
   </div>
 
-  <div class="file-list" id="fileList"></div>
+  <!-- プレビュー画面 -->
+  <div id="previewSection" style="display:none">
+    <div class="preview-toolbar">
+      <button id="backBtn">戻る</button>
+      <button id="toggleSelectBtn">すべて解除</button>
+      <span class="count" id="selectionCount"></span>
+    </div>
 
-  <div class="options">
-    <label>
-      <input type="checkbox" id="cropCheckbox" checked>
-      ポラロイドの白枠を切り取る
-    </label>
+    <div class="preview-grid" id="previewGrid"></div>
+
+    <button class="primary" id="downloadBtn">選択した写真をダウンロード</button>
+
+    <div class="status" id="previewStatus" style="display: none;"></div>
   </div>
-
-  <button class="primary" id="extractBtn" disabled>抽出してダウンロード</button>
-
-  <div class="status" id="status" style="display: none;"></div>
 
   <script>
     const dropZone = document.getElementById('dropZone');
@@ -124,7 +194,18 @@
     const extractBtn = document.getElementById('extractBtn');
     const cropCheckbox = document.getElementById('cropCheckbox');
     const status = document.getElementById('status');
+    const uploadSection = document.getElementById('uploadSection');
+    const previewSection = document.getElementById('previewSection');
+    const previewGrid = document.getElementById('previewGrid');
+    const downloadBtn = document.getElementById('downloadBtn');
+    const toggleSelectBtn = document.getElementById('toggleSelectBtn');
+    const backBtn = document.getElementById('backBtn');
+    const selectionCount = document.getElementById('selectionCount');
+    const previewStatus = document.getElementById('previewStatus');
+
     let files = [];
+    let sessionId = null;
+    let previewImages = []; // [{filename, thumbnail, selected}]
 
     dropZone.addEventListener('click', () => fileInput.click());
 
@@ -169,16 +250,97 @@
       });
     }
 
+    // --- 抽出（プレビュー） ---
     extractBtn.addEventListener('click', async () => {
       extractBtn.disabled = true;
-      showStatus('<span class="spinner"></span>処理中…', 'processing');
+      showStatus(status, '<span class="spinner"></span>処理中…', 'processing');
 
       const formData = new FormData();
       files.forEach(f => formData.append('pdfs', f));
       formData.append('crop', cropCheckbox.checked);
 
       try {
-        const res = await fetch('/extract', { method: 'POST', body: formData });
+        const res = await fetch('/preview', { method: 'POST', body: formData });
+        if (!res.ok) {
+          const err = await res.json();
+          throw new Error(err.error || 'エラーが発生しました');
+        }
+        const data = await res.json();
+        showPreview(data);
+      } catch (e) {
+        showStatus(status, '<svg class="icon" viewBox="0 0 24 24" fill="#c62828"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm5 13.59L15.59 17 12 13.41 8.41 17 7 15.59 10.59 12 7 8.41 8.41 7 12 10.59 15.59 7 17 8.41 13.41 12 17 15.59z"/></svg> ' + e.message, 'error');
+        extractBtn.disabled = files.length === 0;
+      }
+    });
+
+    // --- プレビュー表示 ---
+    function showPreview(data) {
+      sessionId = data.session_id;
+      previewImages = data.images.map(img => ({
+        filename: img.filename,
+        thumbnail: img.thumbnail,
+        selected: true,
+      }));
+
+      status.style.display = 'none';
+      uploadSection.style.display = 'none';
+      previewSection.style.display = 'block';
+      previewStatus.style.display = 'none';
+
+      renderPreviewGrid();
+      updateSelectionCount();
+    }
+
+    function renderPreviewGrid() {
+      previewGrid.innerHTML = previewImages.map((img, i) => `
+        <div class="preview-card${img.selected ? ' selected' : ''}" data-index="${i}">
+          <img src="${img.thumbnail}" alt="${img.filename}">
+          <div class="filename">${img.filename}</div>
+        </div>
+      `).join('');
+      previewGrid.querySelectorAll('.preview-card').forEach(card => {
+        card.addEventListener('click', () => {
+          const idx = parseInt(card.dataset.index);
+          previewImages[idx].selected = !previewImages[idx].selected;
+          card.classList.toggle('selected');
+          updateSelectionCount();
+        });
+      });
+    }
+
+    function updateSelectionCount() {
+      const selected = previewImages.filter(img => img.selected).length;
+      const total = previewImages.length;
+      selectionCount.textContent = `${selected} / ${total} 枚選択中`;
+      downloadBtn.disabled = selected === 0;
+
+      const allSelected = selected === total;
+      toggleSelectBtn.textContent = allSelected ? 'すべて解除' : 'すべて選択';
+    }
+
+    // --- 全選択/全解除 ---
+    toggleSelectBtn.addEventListener('click', () => {
+      const allSelected = previewImages.every(img => img.selected);
+      const newState = !allSelected;
+      previewImages.forEach(img => img.selected = newState);
+      renderPreviewGrid();
+      updateSelectionCount();
+    });
+
+    // --- ダウンロード ---
+    downloadBtn.addEventListener('click', async () => {
+      const selected = previewImages.filter(img => img.selected).map(img => img.filename);
+      if (selected.length === 0) return;
+
+      downloadBtn.disabled = true;
+      showStatus(previewStatus, '<span class="spinner"></span>ZIPを生成中…', 'processing');
+
+      try {
+        const res = await fetch('/download', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ session_id: sessionId, filenames: selected }),
+        });
         if (!res.ok) {
           const err = await res.json();
           throw new Error(err.error || 'エラーが発生しました');
@@ -190,18 +352,32 @@
         a.download = 'minecraft_photos.zip';
         a.click();
         URL.revokeObjectURL(url);
-        showStatus('<svg class="icon" viewBox="0 0 24 24" fill="#2e7d32"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1 15-5-5 1.41-1.41L11 14.17l7.59-7.59L20 8l-9 9z"/></svg> ダウンロードしました', 'success');
+        showStatus(previewStatus, '<svg class="icon" viewBox="0 0 24 24" fill="#2e7d32"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1 15-5-5 1.41-1.41L11 14.17l7.59-7.59L20 8l-9 9z"/></svg> ダウンロードしました', 'success');
       } catch (e) {
-        showStatus('<svg class="icon" viewBox="0 0 24 24" fill="#c62828"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm5 13.59L15.59 17 12 13.41 8.41 17 7 15.59 10.59 12 7 8.41 8.41 7 12 10.59 15.59 7 17 8.41 13.41 12 17 15.59z"/></svg> ' + e.message, 'error');
+        showStatus(previewStatus, '<svg class="icon" viewBox="0 0 24 24" fill="#c62828"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm5 13.59L15.59 17 12 13.41 8.41 17 7 15.59 10.59 12 7 8.41 8.41 7 12 10.59 15.59 7 17 8.41 13.41 12 17 15.59z"/></svg> ' + e.message, 'error');
       } finally {
-        extractBtn.disabled = files.length === 0;
+        downloadBtn.disabled = previewImages.filter(img => img.selected).length === 0;
       }
     });
 
-    function showStatus(html, type) {
-      status.innerHTML = html;
-      status.className = 'status ' + type;
-      status.style.display = 'block';
+    // --- 戻る ---
+    backBtn.addEventListener('click', () => {
+      backToUpload();
+    });
+
+    function backToUpload() {
+      previewSection.style.display = 'none';
+      uploadSection.style.display = 'block';
+      status.style.display = 'none';
+      sessionId = null;
+      previewImages = [];
+      extractBtn.disabled = files.length === 0;
+    }
+
+    function showStatus(el, html, type) {
+      el.innerHTML = html;
+      el.className = 'status ' + type;
+      el.style.display = 'block';
     }
   </script>
 </body>

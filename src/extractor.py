@@ -11,6 +11,8 @@ import io
 import zipfile
 from pathlib import Path
 
+import base64
+
 import fitz  # PyMuPDF
 import numpy as np
 from PIL import Image
@@ -110,6 +112,23 @@ def extract_photos_from_pdf(
 
     doc.close()
     return results
+
+
+# --- サムネイル生成 --------------------------------------------------------
+
+def make_thumbnail_data_url(png_bytes: bytes, max_width: int = 200) -> str:
+    """PNG バイト列からサムネイル JPEG の data URL を生成する。"""
+    img = Image.open(io.BytesIO(png_bytes)).convert("RGB")
+    if img.width > max_width:
+        ratio = max_width / img.width
+        img = img.resize(
+            (max_width, int(img.height * ratio)),
+            Image.LANCZOS,
+        )
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=75)
+    b64 = base64.b64encode(buf.getvalue()).decode()
+    return f"data:image/jpeg;base64,{b64}"
 
 
 # --- ZIP化 ----------------------------------------------------------------

@@ -43,17 +43,28 @@ mccamera_extractor/
    │ ←──── index.html ───────────────── │                          │
    │                                     │                          │
    │ ② PDFをドラッグ&ドロップ            │                          │
-   │ ③ POST /extract                     │                          │
+   │ ③ POST /preview                     │                          │
    │    (multipart/form-data)            │                          │
    │ ──────────────────────────────────→│                          │
    │                                     │ extract_photos_from_pdf()│
    │                                     │ ────────────────────────→│
    │                                     │ ←─── [(filename, bytes)]│
+   │                                     │ make_thumbnail_data_url()│
+   │                                     │ ────────────────────────→│
+   │                                     │ ←─── data:image/jpeg... │
+   │                                     │ セッションに画像保存     │
+   │ ←──── JSON (thumbnails) ──────────│                          │
+   │ ④ サムネイルグリッド表示・選択      │                          │
+   │                                     │                          │
+   │ ⑤ POST /download                   │                          │
+   │    (JSON: session_id + filenames)   │                          │
+   │ ──────────────────────────────────→│                          │
+   │                                     │ セッションから画像取得   │
    │                                     │ build_zip_bytes()        │
    │                                     │ ────────────────────────→│
    │                                     │ ←──── ZIPバイト列 ──────│
    │ ←──── application/zip ────────────│                          │
-   │ ④ ブラウザが自動ダウンロード        │                          │
+   │ ⑥ ブラウザが自動ダウンロード        │                          │
 ```
 
 **重要な設計判断:** `extractor.py` はFlaskに依存しない純粋なロジック。
@@ -65,7 +76,9 @@ CLI版・FastAPI移行・AWS Lambda化・テスト等への流用が容易。
 ### `GET /`
 トップページ（`templates/index.html`）を返す。
 
-### `POST /extract`
+### `POST /preview`
+
+PDFから画像を抽出し、サムネイル一覧をJSON返却する。フルサイズ画像はサーバーのメモリセッションに保持（TTL: 10分）。
 
 **リクエスト** (`multipart/form-data`):
 
@@ -78,9 +91,27 @@ CLI版・FastAPI移行・AWS Lambda化・テスト等への流用が容易。
 
 | ステータス | Content-Type | 内容 |
 |---|---|---|
-| 200 | `application/zip` | 抽出された写真を含むZIP（`minecraft_photos.zip`） |
+| 200 | `application/json` | `{"session_id": "...", "images": [{"filename": "...", "thumbnail": "data:image/jpeg;base64,..."}]}` |
 | 400 | `application/json` | `{"error": "メッセージ"}` |
 | 413 | `application/json` | ファイル過大（100MB超） |
+
+### `POST /download`
+
+プレビューで選択された画像をZIPで返す。セッションは使い捨て（ダウンロード後に削除）。
+
+**リクエスト** (`application/json`):
+
+| フィールド | 型 | 必須 | 説明 |
+|---|---|---|---|
+| `session_id` | string | ✓ | `/preview` で返されたセッションID |
+| `filenames` | string[] | ✓ | ダウンロードするファイル名のリスト |
+
+**レスポンス**:
+
+| ステータス | Content-Type | 内容 |
+|---|---|---|
+| 200 | `application/zip` | 選択された写真を含むZIP（`minecraft_photos.zip`） |
+| 400 | `application/json` | `{"error": "メッセージ"}` |
 
 ## 制限
 
@@ -108,17 +139,35 @@ PyMuPDFの `page.get_images(full=True)` でxref一覧を取得し、`extract_ima
 PDFバイト列から全写真を抽出。`(filename, png_bytes)` のリストを返す。
 `min_size`未満のものは誤検出として除外。
 
+### `make_thumbnail_data_url(png_bytes, max_width=200)`
+PNGバイト列からサムネイルJPEGのdata URLを生成。幅`max_width`に縮小（アスペクト比維持）、
+JPEG quality=75でbase64エンコード。プレビュー画面のグリッド表示に使用。
+
 ### `build_zip_bytes(photos)`
 `(filename, bytes)` のリストをZIPバイト列にする。`ZIP_DEFLATED`で圧縮。
 
 ## UI仕様（templates/index.html）
 
-- 単一ページ、外部CSS/JSライブラリ非依存（バニラJS）
+2フェーズ構成:
+
+### アップロード画面（uploadSection）
 - ドラッグ&ドロップとファイル選択ボタンの両対応
 - 選択中ファイルのリスト表示、個別削除可能
 - ポラロイド枠のクロップON/OFFをチェックボックスで切替
-- 処理中スピナー、成功/エラー表示
+- 「写真を抽出」ボタンで `/preview` へPOST
+- 処理中スピナー、エラー表示
+
+### プレビュー画面（previewSection）
+- サムネイルをグリッド表示（`auto-fill, minmax(160px, 1fr)`）
+- 画像カードクリックで選択/解除トグル（選択時は緑ボーダー）
+- ツールバー: 「戻る」ボタン、「すべて選択/解除」ボタン、選択数表示（「3 / 5 枚選択中」）
+- 「選択した写真をダウンロード」ボタンで `/download` へPOST → ZIP自動ダウンロード
+- 0枚選択時はダウンロードボタン無効化
+
+### 共通
+- 単一ページ、外部CSS/JSライブラリ非依存（バニラJS）
 - アースカラー（Minecraft的）の落ち着いた配色
+- `max-width: 960px`（グリッド表示に合わせて拡大）
 
 ## エッジケース
 
@@ -130,6 +179,8 @@ PDFバイト列から全写真を抽出。`(filename, png_bytes)` のリスト�
 | 写真が1枚も見つからない | 400 `"写真が見つかりませんでした"` |
 | 100MB超のアップロード | 413 `"ファイルが大きすぎます"` |
 | タイトルページのみのPDF | 「写真が見つかりませんでした」（正常） |
+| セッション期限切れ（10分） | 400 `"セッションが見つかりません（期限切れの可能性があります）"` |
+| 0枚選択でダウンロード | ボタンが無効化されているため不可 |
 
 ## デプロイ時の検討事項
 
@@ -147,7 +198,6 @@ uv run gunicorn -w 2 -b 0.0.0.0:8000 app:app
 ## 将来の拡張
 
 - **進捗表示**: 多数PDF処理時にSSE/WebSocketで進捗ストリーム
-- **プレビュー**: 抽出後のサムネイル一覧、選択ダウンロード
 - **キャプション抽出**: PDFテキストレイヤーから写真キャプションを読み取りファイル名へ
 - **認証**: 公開デプロイ用にFlask-Login等
 - **永続化**: アップロード履歴・お気に入り保存（SQLite + SQLAlchemy）
@@ -159,9 +209,9 @@ uv run gunicorn -w 2 -b 0.0.0.0:8000 app:app
 
 実装済みで動作確認済み（`flask.testing.FlaskClient`で実行）:
 
-- ✅ `GET /` → 200, HTML 6.3KB
-- ✅ `POST /extract` (恐竜PDF) → 200, application/zip, 529KB
-- ✅ `Content-Disposition: attachment; filename=minecraft_photos.zip`
+- ✅ `GET /` → 200, HTML
+- ✅ `POST /preview` (恐竜PDF) → 200, JSON（session_id + サムネイル一覧）
+- ✅ `POST /download` (session_id + filenames) → 200, application/zip
 
 追加で書くと良いテスト:
 
@@ -170,6 +220,8 @@ uv run gunicorn -w 2 -b 0.0.0.0:8000 app:app
 - 複数PDFの連結
 - `crop=false` 指定時に原画サイズ（680×680）で出る
 - ファイルサイズ上限
+- セッション期限切れ → 400
+- 部分選択ダウンロード → ZIPに選択分のみ含まれる
 
 ## 実装サイズ
 
