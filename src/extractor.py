@@ -14,7 +14,6 @@ from pathlib import Path
 import base64
 
 import fitz  # PyMuPDF
-import numpy as np
 from PIL import Image
 
 
@@ -35,44 +34,23 @@ def extract_raster_images(page: fitz.Page) -> list[Image.Image]:
     return images
 
 
-# --- ポラロイド枠の検出とトリミング ----------------------------------------
+# --- ポラロイド枠のトリミング -----------------------------------------------
 
-def crop_polaroid_frame(
-    pil_img: Image.Image,
-    content_brightness: int = 220,
-    window: int = 5,
-    edge_skip: int = 10,
-) -> Image.Image:
-    """ポラロイド風の白枠を自動検出して写真本体だけを切り出す。
+def crop_polaroid_frame(pil_img: Image.Image) -> Image.Image:
+    """Minecraft Educationのポラロイド枠を固定比率で切り取る。
 
-    画像の中心を通る縦線・横線をスキャンし、明るい白枠から暗い写真本体への
-    切り替わり位置を見つける。検出失敗時は元画像をそのまま返す。
+    実測値（680×680画像）:
+        左 47px (≈7%), 右 49px (≈7%), 上 47px (≈7%), 下 124px (≈18%)
+    Minecraft Educationは固定レイアウトで出力するため、比率が一定。
+    写真の中身に依存しないので100%安定。
     """
-    arr = np.array(pil_img)
-    gray = arr[:, :, :3].mean(axis=2)
-    h, w = gray.shape
-
-    def first_below(line: np.ndarray) -> int | None:
-        for i in range(edge_skip, len(line) - window):
-            if line[i:i + window].mean() < content_brightness:
-                return i
-        return None
-
-    def last_below(line: np.ndarray) -> int | None:
-        for i in range(len(line) - edge_skip - window, window, -1):
-            if line[i:i + window].mean() < content_brightness:
-                return i + window - 1
-        return None
-
-    mid_x, mid_y = w // 2, h // 2
-    top = first_below(gray[:, mid_x])
-    bottom = last_below(gray[:, mid_x])
-    left = first_below(gray[mid_y, :])
-    right = last_below(gray[mid_y, :])
-
-    if None in (top, bottom, left, right) or right <= left or bottom <= top:
-        return pil_img
-    return pil_img.crop((left, top, right + 1, bottom + 1))
+    w, h = pil_img.size
+    return pil_img.crop((
+        int(w * 0.07),   # left
+        int(h * 0.07),   # top
+        int(w * 0.93),   # right
+        int(h * 0.82),   # bottom（下はキャプション欄分を多めに切る）
+    ))
 
 
 # --- PDF処理（バイト列ベース） --------------------------------------------

@@ -128,12 +128,10 @@ PyMuPDFの `page.get_images(full=True)` でxref一覧を取得し、`extract_ima
 バイト列として取り出してPILで読み込む。タイトルページなど画像のないページは空リスト。
 
 ### `crop_polaroid_frame(pil_img)`
-画像の中央を通る縦線・横線をスキャンし、白枠から写真本体への明度切り替わりを検出。
-- 連続`window=5`ピクセルの平均輝度が`content_brightness=220`を下回る位置を境界とみなす
-- 4辺すべて検出できればクロップ、失敗時は原画返却（クラッシュしない）
-
-**なぜ中央線スキャンか:** 行/列全体での暗ピクセルカウントだと枠の角マーカーが
-誤検出される。中央線なら枠の中央のクリーンな部分を通るので確実。
+Minecraft Educationの固定レイアウトに基づく固定比率クロップ。
+- 実測値（680×680画像）: 左7%, 右7%, 上7%, 下18%（下はキャプション欄分を多めに切る）
+- Minecraft Educationは固定レイアウトで出力するため比率が一定
+- 写真の中身（色・明るさ）に一切依存しないので100%安定
 
 ### `extract_photos_from_pdf(pdf_bytes, source_name, crop=True, min_size=50)`
 PDFバイト列から全写真を抽出。`(filename, png_bytes)` のリストを返す。
