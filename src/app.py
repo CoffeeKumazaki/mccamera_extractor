@@ -95,6 +95,26 @@ def preview():
     return jsonify({"session_id": session_id, "images": images_response})
 
 
+@app.route("/image/<session_id>/<filename>")
+def image(session_id: str, filename: str):
+    """セッション内の個別画像をフルサイズで返す（プレビュー拡大用）。"""
+    with _sessions_lock:
+        session = _sessions.get(session_id)
+
+    if not session:
+        return jsonify({"error": "セッションが見つかりません"}), 404
+
+    for fn, data in session["photos"]:
+        if fn == filename:
+            return send_file(
+                io.BytesIO(data),
+                mimetype="image/png",
+                download_name=fn,
+            )
+
+    return jsonify({"error": "画像が見つかりません"}), 404
+
+
 @app.route("/download", methods=["POST"])
 def download():
     """選択された画像をZIPで返す。
