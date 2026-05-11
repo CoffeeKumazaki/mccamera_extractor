@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Minecraft Education 写真抽出</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif;
+      background: #f4ecd8;
+      color: #3e2723;
+      max-width: 640px;
+      margin: 0 auto;
+      padding: 48px 24px;
+      line-height: 1.6;
+    }
+    h1 { font-size: 1.75rem; margin: 0 0 8px; }
+    .subtitle { color: #6d4c41; margin: 0 0 32px; }
+    .drop-zone {
+      border: 3px dashed #8d6e63;
+      border-radius: 12px;
+      padding: 56px 20px;
+      text-align: center;
+      background: white;
+      cursor: pointer;
+      transition: all 0.2s;
+      font-size: 1.05rem;
+    }
+    .drop-zone:hover, .drop-zone.drag-over {
+      background: #fff8e1;
+      border-color: #5a8a3a;
+      transform: translateY(-1px);
+    }
+    .drop-zone-icon { margin-bottom: 12px; }
+    .icon { display: inline-block; width: 1em; height: 1em; vertical-align: -0.125em; fill: currentColor; }
+    .icon-lg { width: 48px; height: 48px; }
+    h1 .icon { vertical-align: -0.15em; }
+    .file-list { margin-top: 16px; }
+    .file-item {
+      padding: 10px 14px;
+      background: white;
+      border-radius: 6px;
+      margin: 6px 0;
+      font-size: 0.95rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .remove-btn {
+      background: none;
+      border: none;
+      color: #b71c1c;
+      cursor: pointer;
+      font-size: 1.2rem;
+      padding: 0 4px;
+    }
+    .options { margin-top: 20px; }
+    label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+    button.primary {
+      background: #5a8a3a;
+      color: white;
+      border: none;
+      padding: 14px 32px;
+      border-radius: 6px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      margin-top: 20px;
+      width: 100%;
+    }
+    button.primary:hover:not(:disabled) { background: #4a7530; }
+    button.primary:disabled { background: #bdbdbd; cursor: not-allowed; }
+    .status {
+      margin-top: 20px;
+      padding: 14px;
+      border-radius: 6px;
+      font-size: 0.95rem;
+    }
+    .status.processing { background: #fff3e0; }
+    .status.success { background: #c8e6c9; }
+    .status.error { background: #ffcdd2; }
+    .spinner {
+      display: inline-block;
+      width: 14px; height: 14px;
+      border: 2px solid #6d4c41;
+      border-top-color: transparent;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      margin-right: 8px;
+      vertical-align: middle;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <h1><svg class="icon" viewBox="0 0 24 24"><path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4z"/><path d="M9 2 7.17 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-3.17L15 2H9zm3 15a5 5 0 1 1 0-10 5 5 0 0 1 0 10z"/></svg> Minecraft Education 写真抽出</h1>
+  <p class="subtitle">PDFポートフォリオから写真をPNGで取り出します</p>
+
+  <div class="drop-zone" id="dropZone">
+    <div class="drop-zone-icon"><svg class="icon icon-lg" viewBox="0 0 24 24" fill="#8d6e63"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg></div>
+    <div>ここにPDFをドロップ</div>
+    <div style="font-size: 0.9rem; color: #8d6e63;">またはクリックして選択</div>
+    <input type="file" id="fileInput" accept=".pdf" multiple hidden>
+  </div>
+
+  <div class="file-list" id="fileList"></div>
+
+  <div class="options">
+    <label>
+      <input type="checkbox" id="cropCheckbox" checked>
+      ポラロイドの白枠を切り取る
+    </label>
+  </div>
+
+  <button class="primary" id="extractBtn" disabled>抽出してダウンロード</button>
+
+  <div class="status" id="status" style="display: none;"></div>
+
+  <script>
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+    const fileList = document.getElementById('fileList');
+    const extractBtn = document.getElementById('extractBtn');
+    const cropCheckbox = document.getElementById('cropCheckbox');
+    const status = document.getElementById('status');
+    let files = [];
+
+    dropZone.addEventListener('click', () => fileInput.click());
+
+    ['dragover', 'dragenter'].forEach(ev =>
+      dropZone.addEventListener(ev, (e) => {
+        e.preventDefault();
+        dropZone.classList.add('drag-over');
+      })
+    );
+    ['dragleave', 'drop'].forEach(ev =>
+      dropZone.addEventListener(ev, () => dropZone.classList.remove('drag-over'))
+    );
+
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      addFiles(e.dataTransfer.files);
+    });
+    fileInput.addEventListener('change', (e) => addFiles(e.target.files));
+
+    function addFiles(fileListLike) {
+      const incoming = Array.from(fileListLike).filter(
+        f => f.name.toLowerCase().endsWith('.pdf')
+      );
+      files = [...files, ...incoming];
+      renderFileList();
+      extractBtn.disabled = files.length === 0;
+    }
+
+    function renderFileList() {
+      fileList.innerHTML = files.map((f, i) => `
+        <div class="file-item">
+          <span><svg class="icon" viewBox="0 0 24 24" fill="#6d4c41"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm-1 2 5 5h-5V4zM6 20V4h5v7h7v9H6z"/></svg> ${f.name}</span>
+          <button class="remove-btn" data-index="${i}" aria-label="削除">×</button>
+        </div>
+      `).join('');
+      fileList.querySelectorAll('.remove-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          files.splice(parseInt(btn.dataset.index), 1);
+          renderFileList();
+          extractBtn.disabled = files.length === 0;
+        });
+      });
+    }
+
+    extractBtn.addEventListener('click', async () => {
+      extractBtn.disabled = true;
+      showStatus('<span class="spinner"></span>処理中…', 'processing');
+
+      const formData = new FormData();
+      files.forEach(f => formData.append('pdfs', f));
+      formData.append('crop', cropCheckbox.checked);
+
+      try {
+        const res = await fetch('/extract', { method: 'POST', body: formData });
+        if (!res.ok) {
+          const err = await res.json();
+          throw new Error(err.error || 'エラーが発生しました');
+        }
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'minecraft_photos.zip';
+        a.click();
+        URL.revokeObjectURL(url);
+        showStatus('<svg class="icon" viewBox="0 0 24 24" fill="#2e7d32"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1 15-5-5 1.41-1.41L11 14.17l7.59-7.59L20 8l-9 9z"/></svg> ダウンロードしました', 'success');
+      } catch (e) {
+        showStatus('<svg class="icon" viewBox="0 0 24 24" fill="#c62828"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm5 13.59L15.59 17 12 13.41 8.41 17 7 15.59 10.59 12 7 8.41 8.41 7 12 10.59 15.59 7 17 8.41 13.41 12 17 15.59z"/></svg> ' + e.message, 'error');
+      } finally {
+        extractBtn.disabled = files.length === 0;
+      }
+    });
+
+    function showStatus(html, type) {
+      status.innerHTML = html;
+      status.className = 'status ' + type;
+      status.style.display = 'block';
+    }
+  </script>
+</body>
+</html>
